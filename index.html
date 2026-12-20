@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ta">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Task & Team Collaboration App</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; background: #f4f6f9; color: #222; }
+    .box { background: #fff; padding: 16px; margin-bottom: 16px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+    input, select, button { padding: 8px; margin: 4px; }
+    button { cursor: pointer; background: #1a73e8; color: #fff; border: none; border-radius: 4px; }
+    button.secondary { background: #5f6368; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    pre { background: #1e1e1e; color: #9cdcfe; padding: 10px; border-radius: 6px; overflow-x: auto; font-size: 12px; }
+    .hidden { display: none; }
+    ul { padding-left: 18px; }
+  </style>
+</head>
+<body>
+  <h2>Task & Team Collaboration App</h2>
+
+  <div id="authSection" class="box">
+    <h3>Register / Login</h3>
+    <div>
+      <strong>Register:</strong><br />
+      <input id="regName" placeholder="Name" />
+      <input id="regEmail" placeholder="Email" />
+      <input id="regPassword" type="password" placeholder="Password" />
+      <select id="regRole">
+        <option value="Admin">Admin</option>
+        <option value="Member">Member</option>
+      </select>
+      <button onclick="registerUser()">Register</button>
+    </div>
+    <hr />
+    <div>
+      <strong>Login:</strong><br />
+      <input id="loginEmail" placeholder="Email" value="sri@test.com" />
+      <input id="loginPassword" type="password" placeholder="Password" value="123456" />
+      <button onclick="loginUser()">Login</button>
+    </div>
+  </div>
+
+  <div id="dashSection" class="hidden">
+    <div class="box">
+      <strong>Logged in User:</strong> <span id="userInfo"></span>
+      <button class="secondary" onclick="logoutUser()">Logout</button>
+    </div>
+
+    <div class="grid">
+      <div class="box">
+        <h3>Teams</h3>
+        <input id="teamName" placeholder="Team Name" />
+        <button onclick="createTeam()">Create Team</button>
+        <button class="secondary" onclick="loadTeams()">Refresh</button>
+        <ul id="teamList"></ul>
+      </div>
+
+      <div class="box">
+        <h3>Projects</h3>
+        <input id="projectName" placeholder="Project Name" />
+        <input id="projectTeamId" placeholder="Team ID" />
+        <input id="projectDesc" placeholder="Description" />
+        <button onclick="createProject()">Create Project</button>
+        <button class="secondary" onclick="loadProjects()">Refresh</button>
+        <ul id="projectList"></ul>
+      </div>
+
+      <div class="box">
+        <h3>Tasks</h3>
+        <input id="taskTitle" placeholder="Task Title" />
+        <input id="taskProjectId" placeholder="Project ID" />
+        <input id="taskAssignedTo" placeholder="Assigned User ID" />
+        <button onclick="createTask()">Create Task</button>
+        <button class="secondary" onclick="loadTasks()">Refresh</button>
+        <ul id="taskList"></ul>
+      </div>
+
+      <div class="box">
+        <h3>Comments</h3>
+        <input id="commentTaskId" placeholder="Task ID" />
+        <input id="commentText" placeholder="Comment Text" />
+        <button onclick="createComment()">Add Comment</button>
+        <button class="secondary" onclick="loadComments()">Refresh</button>
+        <ul id="commentList"></ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="box">
+    <strong>Status / Output:</strong>
+    <pre id="output">Ready...</pre>
+  </div>
+
+  <script>
+    const API = 'http://localhost:3000/api';
+    let currentUser = null;
+
+    function getToken() {
+      return localStorage.getItem('token') || '';
+    }
+
+    function authHeaders() {
+      return {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + getToken()
+      };
+    }
+
+    function showLog(data) {
+      document.getElementById('output').textContent =
+        typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+    }
+
+    async function registerUser() {
+      const body = {
+        name: document.getElementById('regName').value,
+        email: document.getElementById('regEmail').value,
+        password: document.getElementById('regPassword').value,
+        role: document.getElementById('regRole').value
+      };
+      const res = await fetch(`${API}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (data.token) localStorage.setItem('token', data.token);
+      showLog(data);
+      await checkMe();
+    }
+
+    async function loginUser() {
+      const body = {
+        email: document.getElementById('loginEmail').value,
+        password: document.getElementById('loginPassword').value
+      };
+      const res = await fetch(`${API}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (data.token) localStorage.setItem('token', data.token);
+      showLog(data);
+      await checkMe();
+    }
+
+    async function checkMe() {
+      if (!getToken()) return;
+      const res = await fetch(`${API}/auth/me`, {
+        headers: { 'Authorization': 'Bearer ' + getToken() }
+      });
+      const data = await res.json();
+      if (data.user) {
+        currentUser = data.user;
+        document.getElementById('authSection').classList.add('hidden');
+        document.getElementById('dashSection').classList.remove('hidden');
+        document.getElementById('userInfo').textContent =
+          `${currentUser.name} (${currentUser.role}) | ID: ${currentUser._id}`;
+        loadAll();
+      }
+    }
+
+    function logoutUser() {
+      localStorage.removeItem('token');
+      currentUser = null;
+      document.getElementById('dashSection').classList.add('hidden');
+      document.getElementById('authSection').classList.remove('hidden');
+      showLog('Logged out');
+    }
+
+    async function loadAll() {
+      await Promise.all([loadTeams(), loadProjects(), loadTasks(), loadComments()]);
+    }
+
+    async function loadTeams() {
+      const res = await fetch(`${API}/teams`, { headers: authHeaders() });
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (data.teams || []);
+      document.getElementById('teamList').innerHTML = list
+        .map(t => `<li><strong>${t.teamName || t.name || 'Team'}</strong> — ID: ${t._id}</li>`)
+        .join('');
+    }
+
+    async function createTeam() {
+      const uid = currentUser ? currentUser._id : '';
+      const name = document.getElementById('teamName').value;
+      const res = await fetch(`${API}/teams`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ teamName: name, name, createdBy: uid, members: uid ? [uid] : [] })
+      });
+      const data = await res.json();
+      showLog(data);
+      loadTeams();
+    }
+
+    async function loadProjects() {
+      const res = await fetch(`${API}/projects`, { headers: authHeaders() });
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (data.projects || []);
+      document.getElementById('projectList').innerHTML = list
+        .map(p => `<li><strong>${p.projectName || p.name || 'Project'}</strong> — ID: ${p._id}</li>`)
+        .join('');
+    }
+
+    async function createProject() {
+      const uid = currentUser ? currentUser._id : '';
+      const body = {
+        projectName: document.getElementById('projectName').value,
+        teamId: document.getElementById('projectTeamId').value,
+        description: document.getElementById('projectDesc').value,
+        createdBy: uid
+      };
+      const res = await fetch(`${API}/projects`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      showLog(data);
+      loadProjects();
+    }
+
+    async function loadTasks() {
+      const res = await fetch(`${API}/tasks`, { headers: authHeaders() });
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (data.tasks || []);
+      document.getElementById('taskList').innerHTML = list
+        .map(t => `<li><strong>${t.title || 'Task'}</strong> (${t.status || ''}) — ID: ${t._id}</li>`)
+        .join('');
+    }
+
+    async function createTask() {
+      const uid = currentUser ? currentUser._id : '';
+      const body = {
+        title: document.getElementById('taskTitle').value,
+        projectId: document.getElementById('taskProjectId').value,
+        assignedTo: document.getElementById('taskAssignedTo').value || uid,
+        createdBy: uid,
+        status: 'In Progress'
+      };
+      const res = await fetch(`${API}/tasks`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      showLog(data);
+      loadTasks();
+    }
+
+    async function loadComments() {
+      const res = await fetch(`${API}/comments`, { headers: authHeaders() });
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (data.comments || []);
+      document.getElementById('commentList').innerHTML = list
+        .map(c => `<li>${c.commentText || ''} — Task: ${c.taskId}</li>`)
+        .join('');
+    }
+
+    async function createComment() {
+      const uid = currentUser ? currentUser._id : '';
+      const body = {
+        taskId: document.getElementById('commentTaskId').value,
+        userId: uid,
+        commentText: document.getElementById('commentText').value
+      };
+      const res = await fetch(`${API}/comments`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      showLog(data);
+      loadComments();
+    }
+
+    checkMe();
+  </script>
+</body>
+</html>

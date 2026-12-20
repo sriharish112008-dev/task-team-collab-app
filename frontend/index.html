@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Task & Team Collaboration App</title>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { margin: 0; background: #f4f6fb; color: #1f2937; }
+    .container { max-width: 900px; margin: 32px auto; padding: 0 16px; }
+    .card { background: #fff; border-radius: 10px; padding: 20px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    h1, h2 { margin-top: 0; }
+    input, button, select { padding: 10px 12px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 14px; }
+    button { background: #2563eb; color: #fff; border: none; cursor: pointer; font-weight: 600; }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #64748b; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .task { display: flex; justify-content: space-between; align-items: center; padding: 12px; border: 1px solid #e2e8f0; border-radius: 8px; margin-top: 10px; }
+    .badge { font-size: 12px; padding: 4px 8px; border-radius: 999px; background: #e0e7ff; color: #1e40af; }
+    .status { margin-top: 10px; font-size: 13px; color: #0f766e; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>Task & Team Collaboration App</h1>
+      <div id="auth-section">
+        <h2>Login</h2>
+        <div class="row">
+          <input id="email" type="email" placeholder="Email" value="demo@example.com" />
+          <input id="password" type="password" placeholder="Password" value="123456" />
+          <button onclick="login()">Login</button>
+        </div>
+        <div id="auth-status" class="status"></div>
+      </div>
+
+      <div id="app-section" class="hidden">
+        <div class="row" style="justify-content: space-between;">
+          <h2>Team Tasks</h2>
+          <button class="secondary" onclick="logout()">Logout</button>
+        </div>
+        <div class="row">
+          <input id="task-title" type="text" placeholder="New task title..." style="flex:1;" />
+          <select id="task-status">
+            <option value="todo">Todo</option>
+            <option value="in-progress">In Progress</option>
+            <option value="done">Done</option>
+          </select>
+          <button onclick="createTask()">Add Task</button>
+        </div>
+        <div id="task-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = "http://localhost:3000/api";
+
+    function getToken() {
+      return localStorage.getItem("auth_token");
+    }
+
+    function setAuthUI() {
+      const token = getToken();
+      document.getElementById("auth-section").classList.toggle("hidden", !!token);
+      document.getElementById("app-section").classList.toggle("hidden", !token);
+      if (token) loadTasks();
+    }
+
+    async function login() {
+      const email = document.getElementById("email").value.trim();
+      const password = document.getElementById("password").value;
+      const statusEl = document.getElementById("auth-status");
+
+      try {
+        const res = await fetch(`${API_BASE}/auth/login`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || "Login failed");
+
+        localStorage.setItem("auth_token", data.token);
+        statusEl.textContent = "Login successful!";
+        setAuthUI();
+      } catch (err) {
+        statusEl.textContent = "Error: " + err.message;
+      }
+    }
+
+    function logout() {
+      localStorage.removeItem("auth_token");
+      setAuthUI();
+    }
+
+    async function loadTasks() {
+      const listEl = document.getElementById("task-list");
+      listEl.innerHTML = "Loading...";
+      try {
+        const res = await fetch(`${API_BASE}/tasks`, {
+          headers: { Authorization: `Bearer ${getToken()}` }
+        });
+        const data = await res.json();
+        const tasks = Array.isArray(data) ? data : (data.tasks || []);
+        if (!tasks.length) {
+          listEl.innerHTML = "<p>No tasks yet.</p>";
+          return;
+        }
+        listEl.innerHTML = tasks.map(t => `
+          <div class="task">
+            <div>
+              <strong>${t.title || "Untitled"}</strong>
+              <div class="badge">${t.status || "todo"}</div>
+            </div>
+            <button class="secondary" onclick="deleteTask('${t._id || t.id}')">Delete</button>
+          </div>
+        `).join("");
+      } catch (err) {
+        listEl.innerHTML = `<p>Could not load tasks: ${err.message}</p>`;
+      }
+    }
+
+    async function createTask() {
+      const title = document.getElementById("task-title").value.trim();
+      const status = document.getElementById("task-status").value;
+      if (!title) return;
+
+      await fetch(`${API_BASE}/tasks`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${getToken()}`
+        },
+        body: JSON.stringify({ title, status })
+      });
+      document.getElementById("task-title").value = "";
+      loadTasks();
+    }
+
+    async function deleteTask(id) {
+      await fetch(`${API_BASE}/tasks/${id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${getToken()}` }
+      });
+      loadTasks();
+    }
+
+    setAuthUI();
+  </script>
+</body>
+</html>
